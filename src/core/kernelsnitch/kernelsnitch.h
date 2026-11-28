@@ -246,7 +246,8 @@ namespace lsprivilege::kernelsnitch {
         size_t match = 0;
         for (size_t i = 1; i < ks->collisions; ++i) {
             if (futex_hash_context_bucket(&ks->futex_hash, ks->futex_addrs[i], candidate) == base)
-                if (++match >= 4)
+                if (++match >= 3) /* k419 rule: target + >=3; MIUI mega-buckets
+                                    leave only ~3 true colliders in the pool */
                     return 1;
         }
         return 0;

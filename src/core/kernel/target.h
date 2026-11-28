@@ -12,7 +12,7 @@
  * resolved profile still wins wherever a value is optional. */
 
 namespace lsprivilege::kernel {
-    inline constexpr const char *BUILD_VARIANT_LABEL = "lsprivilege_oplus";
+    inline constexpr const char *BUILD_VARIANT_LABEL = "lsprivilege_pipa";
 
     /* Kernel address layout. */
     inline constexpr std::uintptr_t KIMAGE_TEXT_BASE = target::address::kImageTextBase;

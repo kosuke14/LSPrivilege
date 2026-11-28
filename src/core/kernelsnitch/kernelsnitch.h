@@ -128,10 +128,16 @@ namespace lsprivilege::kernelsnitch {
         size_t id;
     };
 
+    /* k419 fix: each waiter bumps this user-space counter right before it
+     * blocks, so __increase can wait for the pile instead of guessing with
+     * sched_yield (pthread_create returns before futex_wait is issued) */
+    static volatile size_t ks_queued;
+
     static void *__do_increase(void *arg) {
         struct inc_arg *inc_arg = static_cast<struct inc_arg *>(arg);
         struct kernelsnitch_shared_state *ks = inc_arg->ks;
         size_t id = inc_arg->id;
+        __sync_fetch_and_add(&ks_queued, 1);
         SYSCHK(__futex((uint32_t *) &ks->inc_futex[id], FUTEX_WAIT_PRIVATE, 0, nullptr, nullptr, 0));
         free(inc_arg);
         return 0;
@@ -148,6 +154,7 @@ namespace lsprivilege::kernelsnitch {
  * failure path, then delete this comment and the residual row. */
     static void __increase(struct kernelsnitch_shared_state *ks, size_t id, size_t amount) {
         pthread_t tid;
+        ks_queued = 0;
         for (size_t i = 0; i < amount; ++i) {
             auto *inc_arg = static_cast<struct inc_arg *>(
                 calloc(1, sizeof(struct inc_arg)));
@@ -160,7 +167,17 @@ namespace lsprivilege::kernelsnitch {
             if (err)
                 pr_error("pthread_detach failed: %s\n", strerror(err));
         }
-        WAIT();
+        if (ks->verbose)
+            pr_info("__increase: created %zu, queued now %zu\n", amount, ks_queued);
+        /* k419 fix: wait until >=95% of the waiters have actually issued
+         * futex_wait (up to 3s); a half-formed pile poisons the candidate
+         * collection with noise */
+        for (int w = 0; w < 60 && ks_queued < amount - amount / 20; ++w) {
+            if (ks->verbose && (w % 10) == 9)
+                pr_info("wait %d: queued=%zu\n", w, ks_queued);
+            usleep(50000);
+        }
+        usleep(200000);
     }
 
     /**
